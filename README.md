@@ -6,7 +6,7 @@
 
 当客户端通过 Subsonic search3 遍历曲库时，空查询的最后一页应只返回剩余歌曲，超出末尾应返回空列表。QM Music v2.3.0 的搜索服务会在结果不足时用关联歌手或专辑补足列表。空查询也触发这条路径，可能让依靠空页结束计数的客户端继续翻页。
 
-本补丁在三个回填分支增加 `StringUtils.isNotBlank(query)` 判断，保留关键词搜索的关联补充逻辑。只针对指定版本验证，独立维护，未提交上游 PR。
+本补丁在三个回填分支增加 `StringUtils.isNotBlank(query)` 判断，保留关键词搜索的关联补充逻辑。补丁以 v2.3.0 为基线，已向上游提交 [PR #88](https://github.com/chenqimiao/qm-music/pull/88)。审阅和合并进度请以 PR 页面为准。
 
 ## 测试结果
 
