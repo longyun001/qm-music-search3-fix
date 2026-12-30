@@ -1,0 +1,31 @@
+diff --git a/qm-music-parent/qm-music-core/src/main/java/com/github/chenqimiao/qmmusic/core/service/complex/impl/SubsonicSearchServiceImpl.java b/qm-music-parent/qm-music-core/src/main/java/com/github/chenqimiao/qmmusic/core/service/complex/impl/SubsonicSearchServiceImpl.java
+index 1eebea0..b7b62ad 100644
+--- a/qm-music-parent/qm-music-core/src/main/java/com/github/chenqimiao/qmmusic/core/service/complex/impl/SubsonicSearchServiceImpl.java
++++ b/qm-music-parent/qm-music-core/src/main/java/com/github/chenqimiao/qmmusic/core/service/complex/impl/SubsonicSearchServiceImpl.java
+@@ -93,7 +93,7 @@ public class SubsonicSearchServiceImpl implements SearchService {
+         if (albumCount != null && albumCount > 0) {
+             searchedAlbum = true;
+             albums = this.searchAlbums(query, albumCount, albumOffset, retryReverse, reversedQuery);
+-            if (CollectionUtils.size(albums) < albumCount) {
++            if (StringUtils.isNotBlank(query) && CollectionUtils.size(albums) < albumCount) {
+                 // retry
+                 if (!searchedArtist) {
+                     artists = this.searchArtists(query, NumberUtils.INTEGER_ONE, NumberUtils.INTEGER_ZERO, retryReverse, reversedQuery);
+@@ -123,7 +123,7 @@ public class SubsonicSearchServiceImpl implements SearchService {
+             if (songIds.size() < songCount && retryReverse) {
+                 songIds.addAll(songService.searchSongIdsByTitle(reversedQuery, songCount - songIds.size(), songOffset));
+             }
+-            if (songIds.size() < songCount) {
++            if (StringUtils.isNotBlank(query) && songIds.size() < songCount) {
+                 if (!searchedArtist) {
+                     artists = this.searchArtists(query, NumberUtils.INTEGER_ONE, NumberUtils.INTEGER_ZERO, retryReverse, reversedQuery);
+                     searchedArtist = true;
+@@ -132,7 +132,7 @@ public class SubsonicSearchServiceImpl implements SearchService {
+                     songIds.addAll(songComplexService.searchSongsByArtists(null, artists));
+                 }
+             }
+-            if (songIds.size() < songCount) {
++            if (StringUtils.isNotBlank(query) && songIds.size() < songCount) {
+                 if (!searchedAlbum) {
+                     albums = this.searchAlbums(query, NumberUtils.INTEGER_ONE, NumberUtils.INTEGER_ZERO, retryReverse, reversedQuery);
+                 }

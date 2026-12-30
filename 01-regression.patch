@@ -1,0 +1,186 @@
+diff --git a/qm-music-parent/qm-music-core/pom.xml b/qm-music-parent/qm-music-core/pom.xml
+index 73533d5..b4c3117 100644
+--- a/qm-music-parent/qm-music-core/pom.xml
++++ b/qm-music-parent/qm-music-core/pom.xml
+@@ -13,6 +13,11 @@
+     <artifactId>qm-music-core</artifactId>
+ 
+     <dependencies>
++        <dependency>
++            <groupId>junit</groupId>
++            <artifactId>junit</artifactId>
++            <scope>test</scope>
++        </dependency>
+         <dependency>
+             <groupId>com.github.chenqimiao</groupId>
+             <artifactId>qm-music-dao</artifactId>
+diff --git a/qm-music-parent/qm-music-core/src/test/java/com/github/chenqimiao/qmmusic/core/service/complex/impl/SearchPaginationRegressionTest.java b/qm-music-parent/qm-music-core/src/test/java/com/github/chenqimiao/qmmusic/core/service/complex/impl/SearchPaginationRegressionTest.java
+new file mode 100644
+index 0000000..1ba566c
+--- /dev/null
++++ b/qm-music-parent/qm-music-core/src/test/java/com/github/chenqimiao/qmmusic/core/service/complex/impl/SearchPaginationRegressionTest.java
+@@ -0,0 +1,164 @@
++package com.github.chenqimiao.qmmusic.core.service.complex.impl;
++
++import com.github.chenqimiao.qmmusic.core.dto.*;
++import com.github.chenqimiao.qmmusic.core.request.CommonSearchRequest;
++import com.github.chenqimiao.qmmusic.core.service.*;
++import com.github.chenqimiao.qmmusic.core.service.complex.*;
++import org.junit.Test;
++
++import java.lang.reflect.Field;
++import java.lang.reflect.InvocationHandler;
++import java.lang.reflect.Proxy;
++import java.util.*;
++import java.util.stream.LongStream;
++
++import static org.junit.Assert.*;
++
++/** Pure service tests: no Spring context, database, filesystem or network. */
++public class SearchPaginationRegressionTest {
++    private static final int TOTAL = 18000;
++    private int fallbackCalls;
++    private int titleCalls;
++
++    @SuppressWarnings("unchecked")
++    private static <T> T proxy(Class<T> type, InvocationHandler handler) {
++        return (T) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler);
++    }
++
++    private static List<Long> page(int total, int count, int offset) {
++        return LongStream.range(offset, Math.min((long) total, (long) offset + count))
++                .map(n -> n + 1).boxed().toList();
++    }
++
++    private static void inject(Object target, String name, Object value) throws Exception {
++        Field field = target.getClass().getDeclaredField(name);
++        field.setAccessible(true);
++        field.set(target, value);
++    }
++
++    private SubsonicSearchServiceImpl service() throws Exception {
++        var service = new SubsonicSearchServiceImpl();
++        inject(service, "songService", proxy(SongService.class, (p, m, a) -> {
++            if (!m.getName().equals("searchSongIdsByTitle")) throw new AssertionError(m);
++            titleCalls++;
++            return page(((String) a[0]).isEmpty() ? TOTAL : 0, (int) a[1], (int) a[2]);
++        }));
++        inject(service, "artistService", proxy(ArtistService.class, (p, m, a) -> {
++            if (!m.getName().equals("searchByName")) throw new AssertionError(m);
++            return page(1, (int) a[1], (int) a[2]).stream().map(id -> {
++                var artist = new ArtistDTO(); artist.setId(id); return artist;
++            }).toList();
++        }));
++        inject(service, "albumService", proxy(AlbumService.class, (p, m, a) -> {
++            if (!m.getName().equals("searchByName")) throw new AssertionError(m);
++            return page(1, (int) a[1], (int) a[2]).stream().map(id -> {
++                var album = new AlbumDTO(); album.setId(id); return album;
++            }).toList();
++        }));
++        inject(service, "albumComplexService", proxy(AlbumComplexService.class, (p, m, a) -> {
++            if (!m.getName().equals("searchAlbumByArtist")) throw new AssertionError(m);
++            fallbackCalls++;
++            var album = new AlbumDTO(); album.setId(1L); return List.of(album);
++        }));
++        inject(service, "songComplexService", proxy(SongComplexService.class, (p, m, a) -> {
++            switch (m.getName()) {
++                case "searchSongsByArtists":
++                case "searchSongsByAlbums":
++                    fallbackCalls++;
++                    // Deterministic song belonging to the first artist/album.
++                    return List.of(1L);
++                case "queryBySongIds":
++                    return ((List<?>) a[0]).stream().map(id -> {
++                        var song = new ComplexSongDTO(); song.setId((Long) id); return song;
++                    }).toList();
++                default: throw new AssertionError(m);
++            }
++        }));
++        return service;
++    }
++
++    private static CommonSearchRequest request(String query, int count, int offset) {
++        var request = new CommonSearchRequest();
++        request.setQuery(query);
++        request.setArtistCount(0);
++        request.setAlbumCount(0);
++        request.setSongCount(count);
++        request.setSongOffset(offset);
++        request.setAuthedUserId(7L);
++        return request;
++    }
++
++    private static List<ComplexSongDTO> songs(SearchResultDTO result) {
++        return result.getComplexSongs() == null ? List.of() : result.getComplexSongs();
++    }
++
++    @Test public void emptyQueryPastEndMustStayEmpty() throws Exception {
++        var service = service();
++        for (int offset : new int[]{TOTAL, 20000, 3915000, 100000000}) {
++            assertTrue("offset=" + offset, songs(service.search(request("", 1, offset))).isEmpty());
++        }
++        assertEquals(0, fallbackCalls);
++    }
++
++    @Test public void whitespaceAndNullQueriesMustStayEmptyPastEnd() throws Exception {
++        var service = service();
++        for (String query : new String[]{"   ", "\t\n", null}) {
++            assertTrue(songs(service.search(request(query, 1, TOTAL))).isEmpty());
++        }
++        assertEquals(0, fallbackCalls);
++    }
++
++    @Test public void lastPartialPageMustNotBePaddedWithFallbackSongs() throws Exception {
++        var result = songs(service().search(request("", 500, TOTAL - 2)));
++        assertEquals(Set.of(17999L, 18000L), new HashSet<>(result.stream().map(ComplexSongDTO::getId).toList()));
++        assertEquals(0, fallbackCalls);
++    }
++
++    @Test public void firstAndLastSongsRemainAccessible() throws Exception {
++        var service = service();
++        assertEquals(Long.valueOf(1), songs(service.search(request("", 1, 0))).getFirst().getId());
++        assertEquals(Long.valueOf(TOTAL), songs(service.search(request("", 1, TOTAL - 1))).getFirst().getId());
++        assertEquals(0, fallbackCalls);
++    }
++
++    @Test public void zeroCountsMustNotFetchSongs() throws Exception {
++        assertTrue(songs(service().search(request("", 0, 3915000))).isEmpty());
++        assertEquals(0, titleCalls);
++        assertEquals(0, fallbackCalls);
++    }
++
++    @Test public void emptyAlbumPageMustNotBeRefilledFromArtist() throws Exception {
++        var request = request("", 0, 0);
++        request.setAlbumCount(1); request.setAlbumOffset(3915000);
++        var result = service().search(request);
++        assertTrue(result.getAlbums().isEmpty());
++        assertEquals(0, fallbackCalls);
++    }
++
++    @Test public void nonemptyKeywordRetainsExistingArtistFallback() throws Exception {
++        assertEquals(1, songs(service().search(request("artist-name", 1, 0))).size());
++        assertEquals(1, fallbackCalls);
++    }
++
++    @Test public void feishinStyleCountingTerminatesAndReturnsExactTotal() throws Exception {
++        var service = service();
++        int section = 0, start = 0, calls = 0, total;
++        while (true) {
++            assertTrue("probe loop did not terminate", ++calls < 30);
++            if (songs(service.search(request("", 1, section))).size() != 1) {
++                start = section == 0 ? 0 : section - 5000;
++                break;
++            }
++            section += 5000;
++        }
++        while (true) {
++            assertTrue("page loop did not terminate", ++calls < 30);
++            int size = songs(service.search(request("", 500, start))).size();
++            total = start + size; start += size;
++            if (size != 500) break;
++        }
++        assertEquals(TOTAL, total);
++        assertEquals(12, calls); // probes 0..20000 + pages 15000..18000
++        assertEquals(0, fallbackCalls);
++    }
++}
