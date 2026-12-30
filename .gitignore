@@ -1,0 +1,6 @@
+target/
+*.jar
+*.log
+.env
+__pycache__/
+*.class
